@@ -6,18 +6,17 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const BASE = import.meta.env.BASE_URL;
 
 const MODELS = {
-  'knight-v3.glb': {
-    label: 'PBR · knight-v3',
-    note: 'baseColor / normal / metallicRoughness',
+  'knight-pose-stand.glb': {
+    label: 'Stand',
+    note: '站立姿勢',
   },
-  'knight-v3-shaded.glb': {
-    label: 'Shaded · knight-v3',
-    note: '烘焙著色 · emissive map',
+  'knight-pose-crouch.glb': {
+    label: 'Crouch',
+    note: '蹲姿',
   },
 };
 
-/** 預設用 shaded：烘焙 AO／明暗較不易被燈光洗成白模 */
-const DEFAULT_MODEL = 'knight-v3-shaded.glb';
+const DEFAULT_MODEL = 'knight-pose-stand.glb';
 
 const statusEl = document.getElementById('status');
 const labelEl = document.getElementById('model-label');
@@ -90,7 +89,7 @@ function frameObject(object) {
   camera.updateProjectionMatrix();
 }
 
-function prepareMaterials(root, modelName) {
+function prepareMaterials(root) {
   root.traverse((obj) => {
     if (!obj.isMesh) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -98,7 +97,7 @@ function prepareMaterials(root, modelName) {
       if (!m) continue;
       m.side = THREE.DoubleSide;
       if ('envMapIntensity' in m) m.envMapIntensity = 1.0;
-      if (modelName.includes('shaded') && m.emissiveMap) {
+      if (m.emissiveMap) {
         m.color.set(0x000000);
         m.emissive.set(0xffffff);
         m.emissiveIntensity = 0.92;
@@ -131,7 +130,7 @@ function loadModel(modelName, { refit = true } = {}) {
 
   const token = ++loadToken;
   statusEl.classList.remove('hidden');
-  statusEl.textContent = `載入 Liber Knight · ${modelName}…`;
+  statusEl.textContent = `載入 Liber Knight · ${meta.label}…`;
   setActiveButton(modelName);
   labelEl.textContent = `${meta.label} — ${meta.note}`;
 
@@ -151,7 +150,7 @@ function loadModel(modelName, { refit = true } = {}) {
         currentRoot = null;
       }
       currentRoot = gltf.scene;
-      prepareMaterials(currentRoot, modelName);
+      prepareMaterials(currentRoot);
       scene.add(currentRoot);
       if (refit || !framedOnce) {
         frameObject(currentRoot);
@@ -164,7 +163,7 @@ function loadModel(modelName, { refit = true } = {}) {
       if (token !== loadToken) return;
       if (xhr.total) {
         const pct = Math.round((xhr.loaded / xhr.total) * 100);
-        statusEl.textContent = `載入 Liber Knight · ${modelName}… ${pct}%`;
+        statusEl.textContent = `載入 Liber Knight · ${meta.label}… ${pct}%`;
       }
     },
     (err) => {
@@ -178,12 +177,16 @@ function loadModel(modelName, { refit = true } = {}) {
 
 for (const btn of buttons) {
   btn.addEventListener('click', () => {
-    loadModel(btn.dataset.model, { refit: false });
+    loadModel(btn.dataset.model, { refit: true });
   });
 }
 
-const initial = new URLSearchParams(location.search).get('model');
-loadModel(MODELS[initial] ? initial : DEFAULT_MODEL);
+const initial = new URLSearchParams(location.search).get('pose');
+const poseMap = {
+  stand: 'knight-pose-stand.glb',
+  crouch: 'knight-pose-crouch.glb',
+};
+loadModel(poseMap[initial] || (MODELS[initial] ? initial : DEFAULT_MODEL));
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;

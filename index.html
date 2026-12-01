@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Liber Knight</title>
-    <meta name="description" content="Liber Knight — 3D product showcase" />
+    <meta name="description" content="Liber Knight — stand & crouch pose preview" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -55,7 +55,7 @@
         font-size: 0.95rem;
         line-height: 1.45;
         color: var(--muted);
-        max-width: 28ch;
+        max-width: 32ch;
       }
 
       #toolbar {
@@ -73,7 +73,7 @@
         border: 1px solid var(--line);
         background: var(--panel);
         color: var(--ink);
-        padding: 10px 14px;
+        padding: 10px 16px;
         border-radius: 999px;
         cursor: pointer;
         font: 500 13px/1 "Manrope", sans-serif;
@@ -121,16 +121,16 @@
     <div id="status">載入 Liber Knight…</div>
     <header class="brand">
       <h1>Liber Knight</h1>
-      <p>立體展示 · knight-v3 · 拖曳旋轉、滾輪縮放</p>
+      <p>姿勢預覽 · Stand / Crouch · 拖曳旋轉、滾輪縮放</p>
     </header>
     <div id="toolbar">
-      <button type="button" data-model="knight-v3.glb" title="PBR：diffuse + normal + metallicRoughness">PBR</button>
-      <button type="button" data-model="knight-v3-shaded.glb" title="烘焙著色：emissive 貼圖">Shaded</button>
+      <button type="button" data-model="knight-pose-stand.glb" title="站立姿勢">Stand</button>
+      <button type="button" data-model="knight-pose-crouch.glb" title="蹲姿">Crouch</button>
     </div>
     <div id="app"></div>
     <div id="hud">
       <strong id="model-label">—</strong>
-      RoomEnvironment · 三點光 · ACES
+      OrbitControls · RoomEnvironment · ACES
     </div>
     <script type="module" src="/main.js"></script>
   </body>

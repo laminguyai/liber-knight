@@ -1,6 +1,12 @@
 # Liber Knight
 
-3D product showcase for **Liber Knight** (knight-v3), built with Vite + Three.js.
+3D pose preview for **Liber Knight** — Stand / Crouch toggle with OrbitControls (Vite + Three.js).
+
+## Live preview
+
+GitHub Pages: https://laminguyai.github.io/liber-knight/
+
+Query shortcuts: `?pose=stand` · `?pose=crouch`
 
 ## Local preview
 
@@ -18,9 +24,10 @@ npm run build
 npm run preview
 ```
 
-`vite.config.js` sets `base: '/liber-knight/'` for GitHub Pages readiness. **Pages is not enabled** until explicitly approved.
+`vite.config.js` sets `base: '/liber-knight/'` for project GitHub Pages.
 
 ## Assets
 
-- `public/knight-v3.glb` — PBR
-- `public/knight-v3-shaded.glb` — baked shaded (optional toggle)
+- `public/knight-pose-stand.glb` — standing pose
+- `public/knight-pose-crouch.glb` — crouch pose
+- `public/knight-v3.glb` / `knight-v3-shaded.glb` — earlier material showcase (not in UI)
