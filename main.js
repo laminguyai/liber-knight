@@ -70,18 +70,31 @@ const grid = new THREE.GridHelper(4, 16, 0x3a3a42, 0x23232a);
 scene.add(grid);
 
 const loader = new GLTFLoader();
+const clock = new THREE.Clock();
 let currentRoot = null;
+let mixer = null;
 let framedOnce = false;
 let loadToken = 0;
 
 function frameObject(object) {
-  const box = new THREE.Box3().setFromObject(object);
+  // SkinnedMesh bind AABB is misleading after pose — sample bones too.
+  const box = new THREE.Box3();
+  object.updateMatrixWorld(true);
+  object.traverse((obj) => {
+    if (obj.isBone) {
+      box.expandByPoint(new THREE.Vector3().setFromMatrixPosition(obj.matrixWorld));
+    } else if (obj.isMesh && !obj.isSkinnedMesh) {
+      box.expandByObject(obj);
+    }
+  });
+  if (box.isEmpty()) box.setFromObject(object);
+
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
   const maxDim = Math.max(size.x, size.y, size.z) || 1;
   const fitDist = maxDim / (2 * Math.tan((Math.PI * camera.fov) / 360));
   const direction = new THREE.Vector3(1, 0.55, 1.2).normalize();
-  camera.position.copy(center).addScaledVector(direction, fitDist * 1.35);
+  camera.position.copy(center).addScaledVector(direction, fitDist * 1.45);
   controls.target.copy(center);
   controls.update();
   camera.near = Math.max(fitDist / 100, 0.001);
@@ -111,6 +124,42 @@ function prepareMaterials(root) {
       m.needsUpdate = true;
     }
   });
+}
+
+/**
+ * Pose GLBs keep the visible stand/crouch in an animation clip mid-frame.
+ * Bind pose alone is upright for both files — must apply AnimationMixer.
+ */
+function applyPoseClip(gltf) {
+  if (mixer) {
+    mixer.stopAllAction();
+    mixer.uncacheRoot?.(currentRoot);
+    mixer = null;
+  }
+
+  const clip = gltf.animations?.[0];
+  if (!clip) {
+    return { clipName: null, time: 0, duration: 0 };
+  }
+
+  mixer = new THREE.AnimationMixer(gltf.scene);
+  const action = mixer.clipAction(clip);
+  action.reset();
+  action.play();
+  action.paused = true;
+  const mid = clip.duration * 0.5;
+  action.time = mid;
+  mixer.setTime(mid);
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse((obj) => {
+    if (obj.isSkinnedMesh) obj.skeleton?.update?.();
+  });
+
+  return {
+    clipName: clip.name || 'clip',
+    time: mid,
+    duration: clip.duration,
+  };
 }
 
 function setActiveButton(modelName) {
@@ -149,9 +198,16 @@ function loadModel(modelName, { refit = true } = {}) {
         });
         currentRoot = null;
       }
+
       currentRoot = gltf.scene;
       prepareMaterials(currentRoot);
+      const poseInfo = applyPoseClip(gltf);
       scene.add(currentRoot);
+
+      if (poseInfo.clipName) {
+        labelEl.textContent = `${meta.label} — ${meta.note} · ${poseInfo.clipName} @ ${(poseInfo.time).toFixed(2)}s`;
+      }
+
       if (refit || !framedOnce) {
         frameObject(currentRoot);
         framedOnce = true;
@@ -196,6 +252,8 @@ window.addEventListener('resize', () => {
 
 function animate() {
   requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  if (mixer) mixer.update(dt);
   controls.update();
   renderer.render(scene, camera);
 }
