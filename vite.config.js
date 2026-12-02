@@ -3,6 +3,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   base: '/liber-knight/',
   build: {
+    minify: false,
     rollupOptions: {
       input: {
         index: new URL('./index.html', import.meta.url).pathname,
