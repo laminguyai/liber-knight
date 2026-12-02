@@ -201,9 +201,11 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-const clock = new THREE.Clock();
+let lastTime = performance.now();
 renderer.setAnimationLoop((time) => {
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const now = performance.now();
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
 
   if (autoSpin) {
     turntable.rotation.y += THREE.MathUtils.degToRad(SPIN_SPEED) * dt;
