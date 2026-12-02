@@ -5,7 +5,7 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
-        main: new URL('./index.html', import.meta.url).pathname,
+        index: new URL('./index.html', import.meta.url).pathname,
         showcase: new URL('./showcase.html', import.meta.url).pathname,
       },
     },
