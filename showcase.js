@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const BASE = import.meta.env.BASE_URL;
+心console.log('BASE_URL:', BASE);
 const canvas = document.getElementById('scene');
 const stage = document.getElementById('stage');
 const loaderEl = document.getElementById('loader');
@@ -81,6 +82,7 @@ const gltfLoader = new GLTFLoader().setDRACOLoader(draco);
 gltfLoader.load(
   `${BASE}liber-knight.glb`,
   (gltf) => {
+    console.log('Model loaded successfully:', gltf);
     const model = gltf.scene;
     let tris = 0;
     model.traverse((o) => {
@@ -124,8 +126,8 @@ gltfLoader.load(
     loaderText.textContent = `載入模型 ${pct}%`;
   },
   (err) => {
-    console.error(err);
-    loaderText.textContent = '模型載入失敗';
+    console.error('Model load error:', err);
+    loaderText.textContent = '模型載入失敗: ' + err.message;
   }
 );
 
