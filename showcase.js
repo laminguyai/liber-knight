@@ -129,7 +129,7 @@ gltfLoader.load(
   }
 );
 
-canvas.style.opacity = 0;
+canvas.style.opacity = 1;
 canvas.style.transition = 'opacity 1s';
 
 // ---------- interaction ----------
