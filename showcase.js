@@ -74,6 +74,7 @@ const FOCUS = {
 
 // ---------- load ----------
 const draco = new DRACOLoader().setDecoderPath(`${BASE}draco/`);
+console.log('Draco path:', `${BASE}draco/`);
 const gltfLoader = new GLTFLoader().setDRACOLoader(draco);
 
 gltfLoader.load(
