@@ -16,9 +16,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 //     knight-pose-stand.glb, which was deleted from the repo).
 //     No animation clip to seek: there is no clip in this file, so
 //     no AnimationMixer is used at all.
-//   * Adds a tiny sine offset to the chest / spine / shoulder / neck
-//     bones every frame. No new animation file, no Hyper3D
-//     regeneration, no Blender.
+//   * Adds a tiny sine offset to the chest / spine / neck bones every
+//     frame. Shoulders and arms are deliberately NOT moved — moving
+//     them made the hands swing forward (user feedback 2026-12-03).
+//     No new animation file, no Hyper3D regeneration, no Blender.
 //   * Everything else is unchanged: turntable, dial, view buttons,
 //     detail focus points, camera fly-to, shadows, loader.
 // ---------------------------------------------------------------------------
@@ -137,6 +138,9 @@ function applyBreathing() {
   // All amplitudes are 0.006–0.02 rad (0.3–1.1 degrees). Deliberately
   // tiny: breathing you have to look for reads as alive; breathing you
   // notice immediately reads as a robot.
+  // NOTE (2026-12-03, user feedback): shoulders and arms are NOT moved.
+  // Moving them made the hands swing forward, which looked unnatural.
+  // Only the chest / spine / neck breathe now — the hands stay still.
   const set = (bone, dx = 0, dy = 0, dz = 0) => {
     if (!bone) return;
     bone.obj.rotation.set(bone.base.x + dx, bone.base.y + dy, bone.base.z + dz);
@@ -145,10 +149,6 @@ function applyBreathing() {
   set(b.spine1, -0.012 * breath);
   set(b.spine, -0.006 * breath);
   set(b.neck, -0.008 * breath, 0.04 * look);      // head drifts slowly
-  set(b.leftShoulder, 0, 0, 0.018 * breath);      // shoulders lift, mirrored
-  set(b.rightShoulder, 0, 0, -0.018 * breath);
-  set(b.leftArm, 0, 0, 0.010 * breath);
-  set(b.rightArm, 0, 0, -0.010 * breath);
   if (b.hips) {
     b.hips.obj.rotation.set(b.hips.base.x, b.hips.base.y, b.hips.base.z + 0.008 * sway);
     b.hips.obj.position.y = b.hips.basePos.y + 0.006 * breath;
