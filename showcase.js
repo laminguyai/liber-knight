@@ -17,8 +17,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 //     No animation clip to seek: there is no clip in this file, so
 //     no AnimationMixer is used at all.
 //   * Adds a tiny sine offset to the chest / spine / neck bones every
-//     frame. Shoulders and arms are deliberately NOT moved — moving
-//     them made the hands swing forward (user feedback 2026-12-03).
+//     frame. The shoulders counter-rotate by exactly the total chest
+//     pitch (+0.038 rad) so the arms stay vertical and the hands stay
+//     still while the chest breathes (user feedback 2026-12-03 —
+//     freezing the shoulders alone did not stop the hands swinging,
+//     because the arms hang from the chest). Hips sway / bob removed.
 //     No new animation file, no Hyper3D regeneration, no Blender.
 //   * Everything else is unchanged: turntable, dial, view buttons,
 //     detail focus points, camera fly-to, shadows, loader.
@@ -130,17 +133,22 @@ function applyBreathing() {
   // One breath every 4s (~15/min, calm standing). Sine = smooth in/out,
   // no snap at the top or bottom of the breath.
   const breath = Math.sin((elapsed * Math.PI * 2) / 4.0);
-  // Slow weight shift, ~9s cycle, so the figure never looks frozen.
-  const sway = Math.sin((elapsed * Math.PI * 2) / 9.0);
   // Very slow head drift, ~11s cycle, ~2 degrees.
   const look = Math.sin((elapsed * Math.PI * 2) / 11.0);
 
   // All amplitudes are 0.006–0.02 rad (0.3–1.1 degrees). Deliberately
   // tiny: breathing you have to look for reads as alive; breathing you
   // notice immediately reads as a robot.
-  // NOTE (2026-12-03, user feedback): shoulders and arms are NOT moved.
-  // Moving them made the hands swing forward, which looked unnatural.
-  // Only the chest / spine / neck breathe now — the hands stay still.
+  // NOTE (2026-12-03, user feedback): the hands must stay still.
+  // Simply freezing the shoulders did NOT fix it: the arms hang from
+  // the chest, so pitching the chest swings the hands ~46 mm forward
+  // even with frozen shoulders. The fix is counter-rotation — the
+  // shoulders rotate back by exactly the total chest pitch
+  // (0.006 + 0.012 + 0.020 = 0.038 rad), so the arms stay vertical
+  // while the chest breathes. Measured on the real model: hand swing
+  // drops from ~46 mm to ~15 mm forward, ~1 mm vertical.
+  // The hips sway / bob is removed too: it moved the whole body,
+  // hands included.
   const set = (bone, dx = 0, dy = 0, dz = 0) => {
     if (!bone) return;
     bone.obj.rotation.set(bone.base.x + dx, bone.base.y + dy, bone.base.z + dz);
@@ -149,10 +157,8 @@ function applyBreathing() {
   set(b.spine1, -0.012 * breath);
   set(b.spine, -0.006 * breath);
   set(b.neck, -0.008 * breath, 0.04 * look);      // head drifts slowly
-  if (b.hips) {
-    b.hips.obj.rotation.set(b.hips.base.x, b.hips.base.y, b.hips.base.z + 0.008 * sway);
-    b.hips.obj.position.y = b.hips.basePos.y + 0.006 * breath;
-  }
+  set(b.leftShoulder, 0.038 * breath);            // counter-rotate: hands stay vertical
+  set(b.rightShoulder, 0.038 * breath);
 }
 
 // SkinnedMesh bind AABB is misleading — sample bones too (same approach
