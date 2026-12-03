@@ -3,6 +3,26 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
+// ---------------------------------------------------------------------------
+// Liber Knight showcase — rigged UPRIGHT version with procedural breathing.
+//
+// CHANGE vs the original showcase.js:
+//   * Loads knight-v3-rigged-draco.glb (21.6 MB Draco, 52-bone rig)
+//     instead of liber-knight.glb (3.5 MB, 1 static mesh, 0 bones).
+//     The old file physically could not breathe — there was no chest
+//     bone to move. The rigged file does.
+//   * This file's bind pose IS the upright standing pose (verified:
+//     1.90 high, feet side by side, foot DZ 0.00 — not the lunge of
+//     knight-pose-stand.glb, which was deleted from the repo).
+//     No animation clip to seek: there is no clip in this file, so
+//     no AnimationMixer is used at all.
+//   * Adds a tiny sine offset to the chest / spine / shoulder / neck
+//     bones every frame. No new animation file, no Hyper3D
+//     regeneration, no Blender.
+//   * Everything else is unchanged: turntable, dial, view buttons,
+//     detail focus points, camera fly-to, shadows, loader.
+// ---------------------------------------------------------------------------
+
 const BASE = import.meta.env.BASE_URL;
 console.log('BASE_URL:', BASE);
 const canvas = document.getElementById('scene');
@@ -66,6 +86,10 @@ const SPIN_SPEED = 18;       // deg / s
 let homeCam = null;
 let focusAnim = null;
 
+// Breathing state — filled in once the rigged model loads.
+let breathBones = null;      // { spine, spine1, spine2, neck, leftShoulder, rightShoulder, leftArm, rightArm, hips }
+let elapsed = 0;             // seconds since load, drives the breathing sine
+
 // Named focus points as fractions of model height / width (front faces -Z after rotation).
 const FOCUS = {
   helmet: { y: 0.9, yaw: 0, dist: 0.55 },
@@ -74,13 +98,92 @@ const FOCUS = {
   sword:  { y: 0.35, yaw: 35, dist: 1.0 },
 };
 
+// ---------- breathing ----------
+// This file has no animation clip: its bind pose is already the upright
+// standing pose. Snapshot each breathing bone's bind rotation, so the
+// per-frame offset below is always added on top of it — never accumulated.
+function collectBreathBones(model) {
+  const get = (name) => model.getObjectByName(name) || null;
+  const pick = (obj) =>
+    obj ? { obj, base: obj.rotation.clone(), basePos: obj.position.clone() } : null;
+  const bones = {
+    spine: pick(get('Spine')),
+    spine1: pick(get('Spine1')),
+    spine2: pick(get('Spine2')),
+    neck: pick(get('Neck')),
+    leftShoulder: pick(get('LeftShoulder')),
+    rightShoulder: pick(get('RightShoulder')),
+    leftArm: pick(get('LeftArm')),
+    rightArm: pick(get('RightArm')),
+    hips: pick(get('Hips')),
+  };
+  const missing = Object.entries(bones).filter(([, b]) => !b).map(([n]) => n);
+  if (missing.length) console.warn('Breathing: bones not found:', missing);
+  return bones;
+}
+
+function applyBreathing() {
+  if (!breathBones) return;
+  const b = breathBones;
+
+  // One breath every 4s (~15/min, calm standing). Sine = smooth in/out,
+  // no snap at the top or bottom of the breath.
+  const breath = Math.sin((elapsed * Math.PI * 2) / 4.0);
+  // Slow weight shift, ~9s cycle, so the figure never looks frozen.
+  const sway = Math.sin((elapsed * Math.PI * 2) / 9.0);
+  // Very slow head drift, ~11s cycle, ~2 degrees.
+  const look = Math.sin((elapsed * Math.PI * 2) / 11.0);
+
+  // All amplitudes are 0.006–0.02 rad (0.3–1.1 degrees). Deliberately
+  // tiny: breathing you have to look for reads as alive; breathing you
+  // notice immediately reads as a robot.
+  const set = (bone, dx = 0, dy = 0, dz = 0) => {
+    if (!bone) return;
+    bone.obj.rotation.set(bone.base.x + dx, bone.base.y + dy, bone.base.z + dz);
+  };
+  set(b.spine2, -0.020 * breath);                 // chest rises / falls
+  set(b.spine1, -0.012 * breath);
+  set(b.spine, -0.006 * breath);
+  set(b.neck, -0.008 * breath, 0.04 * look);      // head drifts slowly
+  set(b.leftShoulder, 0, 0, 0.018 * breath);      // shoulders lift, mirrored
+  set(b.rightShoulder, 0, 0, -0.018 * breath);
+  set(b.leftArm, 0, 0, 0.010 * breath);
+  set(b.rightArm, 0, 0, -0.010 * breath);
+  if (b.hips) {
+    b.hips.obj.rotation.set(b.hips.base.x, b.hips.base.y, b.hips.base.z + 0.008 * sway);
+    b.hips.obj.position.y = b.hips.basePos.y + 0.006 * breath;
+  }
+}
+
+// SkinnedMesh bind AABB is misleading — sample bones too (same approach
+// as main.js frameObject). Bones alone under-measure the figure, so union
+// with setFromObject() as well — the larger box wins, and framing never
+// crops. Tested on this file: 1.90 high, same as knight-v3.
+function poseBox(model) {
+  const box = new THREE.Box3();
+  model.updateMatrixWorld(true);
+  model.traverse((obj) => {
+    if (obj.isBone) {
+      box.expandByPoint(new THREE.Vector3().setFromMatrixPosition(obj.matrixWorld));
+    } else if (obj.isMesh && !obj.isSkinnedMesh) {
+      box.expandByObject(obj);
+    }
+  });
+  if (box.isEmpty()) return new THREE.Box3().setFromObject(model);
+  box.union(new THREE.Box3().setFromObject(model));
+  return box;
+}
+
 // ---------- load ----------
 const draco = new DRACOLoader().setDecoderPath(`${BASE}draco/`);
 console.log('Draco path:', `${BASE}draco/`);
 const gltfLoader = new GLTFLoader().setDRACOLoader(draco);
 
 gltfLoader.load(
-  `${BASE}liber-knight.glb`,
+  // Rigged upright file, Draco-compressed (was: liber-knight.glb —
+  // static, no bones). 21.6 MB, so first load is slower than the
+  // 3.5 MB static file, but still under the 25 MB web-upload limit.
+  `${BASE}knight-v3-rigged-draco.glb`,
   (gltf) => {
     console.log('Model loaded successfully:', gltf);
     const model = gltf.scene;
@@ -95,8 +198,12 @@ gltfLoader.load(
     });
     document.getElementById('spec-tris').textContent = `${Math.round(tris).toLocaleString()} 三角面`;
 
+    // Bind pose is already the upright standing pose — no clip to apply.
+    // Measure / centre on that figure, then snapshot the breathing bones.
+    breathBones = collectBreathBones(model);
+
     // Centre on turntable, feet on ground.
-    const box = new THREE.Box3().setFromObject(model);
+    const box = poseBox(model);
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
     model.position.set(-center.x, -box.min.y, -center.z);
@@ -206,6 +313,11 @@ renderer.setAnimationLoop((time) => {
   const now = performance.now();
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
+  elapsed += dt;
+
+  // Breathing offsets are re-applied from the stored bind pose every
+  // frame, so they never accumulate. No mixer exists in this file.
+  applyBreathing();
 
   if (autoSpin) {
     turntable.rotation.y += THREE.MathUtils.degToRad(SPIN_SPEED) * dt;
