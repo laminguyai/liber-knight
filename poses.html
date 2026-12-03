@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-HK">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LIBER KNIGHT — 姿勢展示</title>
+    <meta name="description" content="Liber Knight 騎士模型 360° 互動展示" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <header class="nav">
+      <a class="brand" href="#top">LIBER KNIGHT</a>
+      <nav>
+        <a href="#view">360°</a>
+        <a href="#details">細節</a>
+        <a href="#specs">規格</a>
+      </nav>
+    </header>
+
+    <main id="top">
+      <section class="hero" id="view">
+        <div class="stage" id="stage">
+          <canvas id="scene"></canvas>
+          <div class="loader" id="loader">
+            <div class="loader-bar"><span id="loader-fill"></span></div>
+            <p id="loader-text">載入模型 0%</p>
+          </div>
+        </div>
+
+        <div class="hero-copy">
+          <p class="eyebrow">Image-to-3D · Collector Series</p>
+          <h1>LIBER<br />KNIGHT</h1>
+          <p class="lede">白銀重甲，鈷藍內襯。撳下面兩個掣，睇佢由企姿叉腰平滑轉做弓步劍指地。</p>
+        </div>
+
+        <div class="controls" aria-label="360 控制">
+          <div class="angle-readout"><span id="angle">0</span>°</div>
+          <input id="dial" type="range" min="0" max="359" value="0" aria-label="旋轉角度" />
+          <div class="buttons">
+            <button data-view="0">正面</button>
+            <button data-view="90">側面</button>
+            <button data-view="180">背面</button>
+            <button id="spin" class="active" aria-pressed="true">自動旋轉</button>
+            <button id="reset">重置</button>
+          </div>
+          <div class="buttons">
+            <button data-pose="stand" class="active">企姿 · 叉腰</button>
+            <button data-pose="lunge">弓步 · 劍指地</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="details" id="details">
+        <h2>細節</h2>
+        <div class="detail-grid">
+          <button class="detail" data-focus="helmet">
+            <span class="num">01</span>
+            <h3>騎士頭盔</h3>
+            <p>格柵面罩配頂冠鰭，兩側翼形護耳。</p>
+          </button>
+          <button class="detail" data-focus="chest">
+            <span class="num">02</span>
+            <h3>胸甲</h3>
+            <p>多層分件胸甲，中央鈷藍核心。</p>
+          </button>
+          <button class="detail" data-focus="shield">
+            <span class="num">03</span>
+            <h3>大盾</h3>
+            <p>五角重盾，邊框鉚釘細節。</p>
+          </button>
+          <button class="detail" data-focus="sword">
+            <span class="num">04</span>
+            <h3>長劍</h3>
+            <p>單手長劍，劍格護手。</p>
+          </button>
+        </div>
+        <p class="hint">撳細節卡，鏡頭會飛去對應位置。</p>
+      </section>
+
+      <section class="specs" id="specs">
+        <h2>規格</h2>
+        <!-- TODO: 以下為模型實際數據；售價／比例／材質等商品資料請按實際填寫 -->
+        <dl>
+          <div><dt>名稱</dt><dd>Liber Knight</dd></div>
+          <div><dt>版本</dt><dd>knight-v3 · shaded</dd></div>
+          <div><dt>網格</dt><dd id="spec-tris">—</dd></div>
+          <div><dt>貼圖</dt><dd>2048 × 2048 烘焙著色</dd></div>
+          <div><dt>格式</dt><dd>glTF 2.0 (GLB, Draco)</dd></div>
+          <div><dt>製作流程</dt><dd>Higgsfield → Hyper3D → Blender → three.js</dd></div>
+        </dl>
+      </section>
+    </main>
+
+    <footer>
+      <p>© Liber Knight · 360° 互動展示</p>
+    </footer>
+
+    <script type="module" src="./poses-entry.js"></script>
+  </body>
+</html>
