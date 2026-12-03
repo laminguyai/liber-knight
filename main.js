@@ -1,22 +1,19 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const BASE = import.meta.env.BASE_URL;
 
 const MODELS = {
-  'knight-pose-stand.glb': {
+  'knight-v3-rigged-draco.glb': {
     label: 'Stand',
     note: '站立姿勢',
   },
-  'knight-pose-crouch.glb': {
-    label: 'Crouch',
-    note: '蹲姿',
-  },
 };
 
-const DEFAULT_MODEL = 'knight-pose-stand.glb';
+const DEFAULT_MODEL = 'knight-v3-rigged-draco.glb';
 
 const statusEl = document.getElementById('status');
 const labelEl = document.getElementById('model-label');
@@ -69,7 +66,8 @@ scene.add(rim);
 const grid = new THREE.GridHelper(4, 16, 0x3a3a42, 0x23232a);
 scene.add(grid);
 
-const loader = new GLTFLoader();
+const draco = new DRACOLoader().setDecoderPath(`${BASE}draco/`);
+const loader = new GLTFLoader().setDRACOLoader(draco);
 const clock = new THREE.Clock();
 let currentRoot = null;
 let mixer = null;
@@ -239,9 +237,10 @@ for (const btn of buttons) {
 
 const initial = new URLSearchParams(location.search).get('pose');
 const poseMap = {
-  stand: 'knight-pose-stand.glb',
-  crouch: 'knight-pose-crouch.glb',
+  stand: 'knight-v3-rigged-draco.glb',
 };
+// ?pose=crouch no longer has a file (knight-pose-crouch.glb was deleted
+// from the repo by the user) — it now falls through to DEFAULT_MODEL.
 loadModel(poseMap[initial] || (MODELS[initial] ? initial : DEFAULT_MODEL));
 
 window.addEventListener('resize', () => {
