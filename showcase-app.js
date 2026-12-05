@@ -11,7 +11,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 // load, then attach standalone public/shield.glb to LeftForeArm (same
 // approach as /assembly). Sword stays as baked in the knight file.
 // Lighting: live key + cool rim + fill + hemisphere, ACES 1.05.
-// Breathing: spine pitch + Spine2 scale/bob; shoulders counter-rotate.
+// Breathing: spine pitch + Spine2 Y-bob only (no Spine2 scale — that
+// squeezed the parented shield into the torso).
+// Shield: tall vertical outside left flank (Qy90-derived locked locals),
+// DoubleSide for outer+inner faces; no Spine2 scale squeeze.
 // ---------------------------------------------------------------------------
 
 const BASE = import.meta.env.BASE_URL;
@@ -85,6 +88,7 @@ let focusAnim = null;
 let breathBones = null;
 let breathRoot = null;
 let skinnedMeshes = [];
+let shieldGroupRef = null; // LeftForeArm child; refreshed after skeleton update
 let elapsed = 0;
 
 // Named focus points as fractions of model height / width (front faces -Z after rotation).
@@ -96,13 +100,14 @@ const FOCUS = {
 };
 
 // ---------- materials (PBR maps on the rigged GLB) ----------
-function prepareMaterials(root) {
+function prepareMaterials(root, { doubleSide = false } = {}) {
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   root.traverse((obj) => {
     if (!obj.isMesh) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const m of mats) {
       if (!m) continue;
+      if (doubleSide) m.side = THREE.DoubleSide;
       if (m.map) {
         m.map.colorSpace = THREE.SRGBColorSpace;
         m.map.anisotropy = maxAniso;
@@ -139,8 +144,7 @@ const BREATH_SPINE1 = 0.028;
 const BREATH_SPINE = 0.014;
 const BREATH_NECK = 0.018;
 const BREATH_TOTAL_PITCH = BREATH_SPINE2 + BREATH_SPINE1 + BREATH_SPINE;
-const BREATH_CHEST_SCALE_Y = 0.022;
-const BREATH_CHEST_SCALE_XZ = 0.012;
+// No Spine2 uniform scale — it scaled LeftForeArm (+shield) into the torso.
 const BREATH_CHEST_BOB = 0.008;
 
 function collectBreathBones(model) {
@@ -200,16 +204,15 @@ function applyBreathing() {
       s.basePos.y + BREATH_CHEST_BOB * breath,
       s.basePos.z
     );
-    s.obj.scale.set(
-      s.baseScale.x * (1 + BREATH_CHEST_SCALE_XZ * breath),
-      s.baseScale.y * (1 + BREATH_CHEST_SCALE_Y * breath),
-      s.baseScale.z * (1 + BREATH_CHEST_SCALE_XZ * breath)
-    );
+    // Keep bind scale — do not scale the chest (shield is under this chain).
+    s.obj.scale.copy(s.baseScale);
   }
 
   // Bone.matrixWorld must be current before skeleton.bind matrices update.
+  // Shield is a child of LeftForeArm, so this also refreshes its world matrix.
   if (breathRoot) breathRoot.updateMatrixWorld(true);
   for (const mesh of skinnedMeshes) mesh.skeleton?.update?.();
+  if (shieldGroupRef) shieldGroupRef.updateMatrixWorld(true);
 }
 
 // SkinnedMesh bind AABB is misleading — sample bones too (same approach
@@ -294,14 +297,15 @@ function hideBakedShield(mesh) {
   };
 
   // Arm plating hugs the forearm; the baked kite shield sits farther out.
-  const RADIAL_MIN = 0.16;
-  const FA_WEIGHT_MIN = 0.38;
+  // Slightly aggressive so no ragged kite fragments remain on the flank.
+  const RADIAL_MIN = 0.12;
+  const FA_WEIGHT_MIN = 0.32;
   const hide = new Uint8Array(pos.count);
   let marked = 0;
   for (let i = 0; i < pos.count; i++) {
     const wFA = weightOf(i, iFA);
     const wHand = iHand >= 0 ? weightOf(i, iHand) : 0;
-    if (wFA < FA_WEIGHT_MIN && !(wFA > 0.22 && wHand > 0.22)) continue;
+    if (wFA < FA_WEIGHT_MIN && !(wFA > 0.18 && wHand > 0.18)) continue;
     if (radial(i) > RADIAL_MIN) {
       hide[i] = 1;
       marked++;
@@ -315,7 +319,8 @@ function hideBakedShield(mesh) {
     const a = src.getX(t);
     const b = src.getX(t + 1);
     const c = src.getX(t + 2);
-    if (hide[a] + hide[b] + hide[c] >= 2) {
+    // Drop if any corner is a shield candidate (cleans leftover rags).
+    if (hide[a] + hide[b] + hide[c] >= 1) {
       dropped++;
       continue;
     }
@@ -329,30 +334,30 @@ function hideBakedShield(mesh) {
   return { marked, dropped };
 }
 
-// shield.glb: local +Z = face, +Y = up. Build a world basis with up forced
-// to world +Y so the panel stays plumb; face = mostly +Z (camera) with a
-// mild +X outward component (left flank). Then parent to LeftForeArm.
-// Locked bone-local on LeftForeArm. Baked at bind from orthonormal world
-// basis: face≈(0.42,0,0.908) (~25° from +Z toward +X), up=world +Y,
-// offset (0.048, 0.11, 0.015), scale 0.37 — face mostly toward camera,
-// vertical left-flank panel, tucked.
-const SHIELD_LOCAL = {
-  pos: { x: -0.007, y: 0.0502, z: -0.0601 },
-  // Roll eased vs bake (22.97→6) to keep the 270° silhouette plumb.
-  eulerDeg: { x: -146.52, y: -58.32, z: 6.0 }, // XYZ degrees
-  scale: 0.37,
-};
+// Match user-shield-back-target.png: tall vertical OUTSIDE left arm.
+// shield.glb +Z = outer face → Qy(90) → +X outward. DoubleSide for inner.
+// Always world-bake at bind (elapsed=0) then attach — avoids stale hand-tuned locals.
+const SHIELD_SCALE = 0.52;
+const SHIELD_WORLD_OFFSET = { x: 0.12, y: 0.05, z: 0.0 };
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 function attachStandaloneShield(shieldScene, model) {
   const leftForeArm = model.getObjectByName('LeftForeArm');
-  if (!leftForeArm) {
-    console.warn('attachStandaloneShield: LeftForeArm missing');
+  const leftHand = model.getObjectByName('LeftHand');
+  if (!leftForeArm || !leftHand) {
+    console.warn('attachStandaloneShield: LeftForeArm/LeftHand missing');
     return null;
   }
 
   elapsed = 0;
   if (breathBones) applyBreathing();
   model.updateMatrixWorld(true);
+
+  if (shieldGroupRef?.parent) shieldGroupRef.parent.remove(shieldGroupRef);
+
+  const faHead = leftForeArm.getWorldPosition(new THREE.Vector3());
+  const faTail = leftHand.getWorldPosition(new THREE.Vector3());
+  const faMid = faHead.clone().add(faTail).multiplyScalar(0.5);
 
   const shieldGroup = new THREE.Group();
   shieldGroup.name = 'standalone-shield';
@@ -361,19 +366,48 @@ function attachStandaloneShield(shieldScene, model) {
   shieldScene.scale.set(1, 1, 1);
   shieldGroup.add(shieldScene);
 
-  leftForeArm.add(shieldGroup);
-  shieldGroup.position.set(SHIELD_LOCAL.pos.x, SHIELD_LOCAL.pos.y, SHIELD_LOCAL.pos.z);
+  turntable.add(shieldGroup);
+  shieldGroup.scale.setScalar(SHIELD_SCALE);
+  shieldGroup.position.copy(faMid).add(
+    new THREE.Vector3(SHIELD_WORLD_OFFSET.x, SHIELD_WORLD_OFFSET.y, SHIELD_WORLD_OFFSET.z)
+  );
+  shieldGroup.quaternion.setFromAxisAngle(Y_AXIS, THREE.MathUtils.degToRad(90));
+  shieldGroup.updateMatrixWorld(true);
+  leftForeArm.attach(shieldGroup);
+
+  const local = {
+    pos: {
+      x: +shieldGroup.position.x.toFixed(4),
+      y: +shieldGroup.position.y.toFixed(4),
+      z: +shieldGroup.position.z.toFixed(4),
+    },
+    eulerDeg: {
+      x: +THREE.MathUtils.radToDeg(shieldGroup.rotation.x).toFixed(2),
+      y: +THREE.MathUtils.radToDeg(shieldGroup.rotation.y).toFixed(2),
+      z: +THREE.MathUtils.radToDeg(shieldGroup.rotation.z).toFixed(2),
+    },
+    scale: SHIELD_SCALE,
+  };
+  shieldGroup.position.set(local.pos.x, local.pos.y, local.pos.z);
   shieldGroup.rotation.set(
-    THREE.MathUtils.degToRad(SHIELD_LOCAL.eulerDeg.x),
-    THREE.MathUtils.degToRad(SHIELD_LOCAL.eulerDeg.y),
-    THREE.MathUtils.degToRad(SHIELD_LOCAL.eulerDeg.z),
+    THREE.MathUtils.degToRad(local.eulerDeg.x),
+    THREE.MathUtils.degToRad(local.eulerDeg.y),
+    THREE.MathUtils.degToRad(local.eulerDeg.z),
     'XYZ'
   );
-  shieldGroup.scale.setScalar(SHIELD_LOCAL.scale);
+  shieldGroup.scale.setScalar(local.scale);
   shieldGroup.updateMatrixWorld(true);
 
-  console.log('Shield parented to LeftForeArm from public/shield.glb');
-  console.log('Shield LOCAL final', JSON.stringify(SHIELD_LOCAL));
+  shieldGroupRef = shieldGroup;
+  let sideLog = 'n/a';
+  shieldScene.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (m) sideLog = m.side === THREE.DoubleSide ? 'DoubleSide' : String(m.side);
+  });
+  console.log('Shield parented to LeftForeArm (Qy90 outward @ bind)');
+  console.log('Shield material side', sideLog);
+  console.log('Shield LOCAL final', JSON.stringify(local));
   return shieldGroup;
 }
 
@@ -424,7 +458,8 @@ async function loadShowcase() {
   prepareMeshShadows(model);
   prepareMeshShadows(shieldGltf.scene);
   prepareMaterials(model);
-  prepareMaterials(shieldGltf.scene);
+  // DoubleSide: user could not see the shield back when orbiting.
+  prepareMaterials(shieldGltf.scene, { doubleSide: true });
 
   breathRoot = model;
   breathBones = collectBreathBones(model);
