@@ -336,16 +336,17 @@ function hideBakedShield(mesh) {
 
 // Match user-shield-back-target.png: tall vertical OUTSIDE left arm.
 // shield.glb +Z = outer face → Qy(90) → +X outward. DoubleSide for inner.
-// Always world-bake at bind (elapsed=0) then attach — avoids stale hand-tuned locals.
-const SHIELD_SCALE = 0.52;
-const SHIELD_WORLD_OFFSET = { x: 0.12, y: 0.05, z: 0.0 };
-const Y_AXIS = new THREE.Vector3(0, 1, 0);
+// Locked bone-local from bind Qy(90) attach (quat, not euler).
+const SHIELD_LOCAL = {
+  pos: { x: 0.0288, y: 0.2033, z: -0.1161 },
+  quat: [0.98728, -0.10714, 0.02897, -0.11384],
+  scale: 0.52,
+};
 
 function attachStandaloneShield(shieldScene, model) {
   const leftForeArm = model.getObjectByName('LeftForeArm');
-  const leftHand = model.getObjectByName('LeftHand');
-  if (!leftForeArm || !leftHand) {
-    console.warn('attachStandaloneShield: LeftForeArm/LeftHand missing');
+  if (!leftForeArm) {
+    console.warn('attachStandaloneShield: LeftForeArm missing');
     return null;
   }
 
@@ -355,10 +356,6 @@ function attachStandaloneShield(shieldScene, model) {
 
   if (shieldGroupRef?.parent) shieldGroupRef.parent.remove(shieldGroupRef);
 
-  const faHead = leftForeArm.getWorldPosition(new THREE.Vector3());
-  const faTail = leftHand.getWorldPosition(new THREE.Vector3());
-  const faMid = faHead.clone().add(faTail).multiplyScalar(0.5);
-
   const shieldGroup = new THREE.Group();
   shieldGroup.name = 'standalone-shield';
   shieldScene.position.set(0, 0, 0);
@@ -366,36 +363,15 @@ function attachStandaloneShield(shieldScene, model) {
   shieldScene.scale.set(1, 1, 1);
   shieldGroup.add(shieldScene);
 
-  turntable.add(shieldGroup);
-  shieldGroup.scale.setScalar(SHIELD_SCALE);
-  shieldGroup.position.copy(faMid).add(
-    new THREE.Vector3(SHIELD_WORLD_OFFSET.x, SHIELD_WORLD_OFFSET.y, SHIELD_WORLD_OFFSET.z)
+  leftForeArm.add(shieldGroup);
+  shieldGroup.position.set(SHIELD_LOCAL.pos.x, SHIELD_LOCAL.pos.y, SHIELD_LOCAL.pos.z);
+  shieldGroup.quaternion.set(
+    SHIELD_LOCAL.quat[0],
+    SHIELD_LOCAL.quat[1],
+    SHIELD_LOCAL.quat[2],
+    SHIELD_LOCAL.quat[3]
   );
-  shieldGroup.quaternion.setFromAxisAngle(Y_AXIS, THREE.MathUtils.degToRad(90));
-  shieldGroup.updateMatrixWorld(true);
-  leftForeArm.attach(shieldGroup);
-  // Keep bone-local quaternion from attach — do NOT euler round-trip
-  // (that introduced ~12° roll and a front-view lean).
-
-  const q = shieldGroup.quaternion;
-  const local = {
-    pos: {
-      x: +shieldGroup.position.x.toFixed(4),
-      y: +shieldGroup.position.y.toFixed(4),
-      z: +shieldGroup.position.z.toFixed(4),
-    },
-    quat: [+q.x.toFixed(5), +q.y.toFixed(5), +q.z.toFixed(5), +q.w.toFixed(5)],
-    eulerDeg: {
-      x: +THREE.MathUtils.radToDeg(shieldGroup.rotation.x).toFixed(2),
-      y: +THREE.MathUtils.radToDeg(shieldGroup.rotation.y).toFixed(2),
-      z: +THREE.MathUtils.radToDeg(shieldGroup.rotation.z).toFixed(2),
-    },
-    scale: SHIELD_SCALE,
-  };
-  // Re-apply rounded pos + quat only (stable, no euler corruption).
-  shieldGroup.position.set(local.pos.x, local.pos.y, local.pos.z);
-  shieldGroup.quaternion.set(local.quat[0], local.quat[1], local.quat[2], local.quat[3]);
-  shieldGroup.scale.setScalar(local.scale);
+  shieldGroup.scale.setScalar(SHIELD_LOCAL.scale);
   shieldGroup.updateMatrixWorld(true);
 
   shieldGroupRef = shieldGroup;
@@ -405,9 +381,9 @@ function attachStandaloneShield(shieldScene, model) {
     const m = Array.isArray(o.material) ? o.material[0] : o.material;
     if (m) sideLog = m.side === THREE.DoubleSide ? 'DoubleSide' : String(m.side);
   });
-  console.log('Shield parented to LeftForeArm (Qy90 outward @ bind)');
+  console.log('Shield parented to LeftForeArm (locked quat, Qy90-derived)');
   console.log('Shield material side', sideLog);
-  console.log('Shield LOCAL final', JSON.stringify(local));
+  console.log('Shield LOCAL final', JSON.stringify(SHIELD_LOCAL));
   return shieldGroup;
 }
 
