@@ -7,10 +7,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 // Liber Knight showcase — rigged upright model + procedural idle breathing.
 //
 // Model: public/knight-v3-rigged-draco.glb (existing asset; no regen).
-// Lighting: matches live Pages showcase (key + cool rim + hemisphere,
-// ACES 1.05, soft ground shadow). PBR maps get SRGB / anisotropy prep.
-// Breathing: spine pitch + chest bone scale/bob every ~4s; shoulders
-// counter-rotate by total chest pitch so hands stay still.
+// Prop: the shield baked into that GLB is wrong — hide its triangles at
+// load, then attach standalone public/shield.glb to LeftForeArm (same
+// approach as /assembly). Sword stays as baked in the knight file.
+// Lighting: live key + cool rim + fill + hemisphere, ACES 1.05.
+// Breathing: spine pitch + Spine2 scale/bob; shoulders counter-rotate.
 // ---------------------------------------------------------------------------
 
 const BASE = import.meta.env.BASE_URL;
@@ -230,72 +231,229 @@ function poseBox(model) {
   return box;
 }
 
+const _v = new THREE.Vector3();
+const _fa = new THREE.Vector3();
+const _hand = new THREE.Vector3();
+const _axis = new THREE.Vector3();
+const _closest = new THREE.Vector3();
+
+/**
+ * The knight GLB is one skinned mesh; the incorrect shield is geometry
+ * weighted mostly to LeftForeArm and sitting far off the forearm axis.
+ * Drop those triangles so only the correct standalone shield.glb remains.
+ */
+function hideBakedShield(mesh) {
+  const skeleton = mesh.skeleton;
+  const iFA = skeleton.bones.findIndex((b) => b.name === 'LeftForeArm');
+  const iHand = skeleton.bones.findIndex((b) => b.name === 'LeftHand');
+  if (iFA < 0) {
+    console.warn('hideBakedShield: LeftForeArm not found');
+    return { marked: 0, dropped: 0 };
+  }
+
+  const geo = mesh.geometry;
+  const pos = geo.attributes.position;
+  const si = geo.attributes.skinIndex;
+  const sw = geo.attributes.skinWeight;
+  if (!pos || !si || !sw || !geo.index) {
+    console.warn('hideBakedShield: missing skin attributes');
+    return { marked: 0, dropped: 0 };
+  }
+
+  _fa.setFromMatrixPosition(new THREE.Matrix4().copy(skeleton.boneInverses[iFA]).invert());
+  if (iHand >= 0) {
+    _hand.setFromMatrixPosition(new THREE.Matrix4().copy(skeleton.boneInverses[iHand]).invert());
+  } else {
+    _hand.copy(_fa).add(new THREE.Vector3(0, -0.28, 0));
+  }
+  _axis.copy(_hand).sub(_fa);
+  const axisLen = _axis.length() || 1;
+  _axis.multiplyScalar(1 / axisLen);
+
+  const weightOf = (vi, boneIndex) => {
+    let w = 0;
+    if (si.getX(vi) === boneIndex) w += sw.getX(vi);
+    if (si.getY(vi) === boneIndex) w += sw.getY(vi);
+    if (si.getZ(vi) === boneIndex) w += sw.getZ(vi);
+    if (si.getW(vi) === boneIndex) w += sw.getW(vi);
+    return w;
+  };
+
+  const radial = (vi) => {
+    _v.fromBufferAttribute(pos, vi);
+    const relX = _v.x - _fa.x;
+    const relY = _v.y - _fa.y;
+    const relZ = _v.z - _fa.z;
+    const t = THREE.MathUtils.clamp(
+      relX * _axis.x + relY * _axis.y + relZ * _axis.z,
+      -0.15,
+      axisLen + 0.2
+    );
+    _closest.copy(_fa).addScaledVector(_axis, t);
+    return _v.distanceTo(_closest);
+  };
+
+  // Arm plating hugs the forearm; the baked kite shield sits farther out.
+  const RADIAL_MIN = 0.16;
+  const FA_WEIGHT_MIN = 0.38;
+  const hide = new Uint8Array(pos.count);
+  let marked = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const wFA = weightOf(i, iFA);
+    const wHand = iHand >= 0 ? weightOf(i, iHand) : 0;
+    if (wFA < FA_WEIGHT_MIN && !(wFA > 0.22 && wHand > 0.22)) continue;
+    if (radial(i) > RADIAL_MIN) {
+      hide[i] = 1;
+      marked++;
+    }
+  }
+
+  const src = geo.index;
+  const kept = [];
+  let dropped = 0;
+  for (let t = 0; t < src.count; t += 3) {
+    const a = src.getX(t);
+    const b = src.getX(t + 1);
+    const c = src.getX(t + 2);
+    if (hide[a] + hide[b] + hide[c] >= 2) {
+      dropped++;
+      continue;
+    }
+    kept.push(a, b, c);
+  }
+  geo.setIndex(kept);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  geo.computeBoundingBox();
+  console.log(`hideBakedShield: marked ${marked} verts, dropped ${dropped} tris`);
+  return { marked, dropped };
+}
+
+function attachStandaloneShield(shieldScene, model) {
+  const leftForeArm = model.getObjectByName('LeftForeArm');
+  const leftHand = model.getObjectByName('LeftHand');
+  if (!leftForeArm || !leftHand) {
+    console.warn('attachStandaloneShield: LeftForeArm/LeftHand missing');
+    return null;
+  }
+
+  model.updateMatrixWorld(true);
+  const faHead = leftForeArm.getWorldPosition(new THREE.Vector3());
+  const faTail = leftHand.getWorldPosition(new THREE.Vector3());
+  const faMid = faHead.clone().add(faTail).multiplyScalar(0.5);
+
+  // knight-v3-rigged is already standing (arms down). World Qy(90) from the
+  // T-pose /assembly path leaves the face edge-on to the front camera.
+  // Face mostly toward the front camera (+Z) with only a slight outward yaw
+  // so 0° reads a broad vertical left-flank plate (live silhouette).
+  const shieldQ = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(
+      THREE.MathUtils.degToRad(-6),
+      THREE.MathUtils.degToRad(8),
+      THREE.MathUtils.degToRad(2),
+      'XYZ'
+    )
+  );
+  const shieldGroup = new THREE.Group();
+  shieldGroup.name = 'standalone-shield';
+  shieldScene.scale.setScalar(0.4);
+  shieldGroup.add(shieldScene);
+  turntable.add(shieldGroup);
+  // Nudge: out on left (+X), slightly up, a touch back so it covers the flank.
+  shieldGroup.position.copy(faMid).add(new THREE.Vector3(0.12, 0.08, -0.04));
+  shieldGroup.quaternion.copy(shieldQ);
+  shieldGroup.updateMatrixWorld(true);
+  leftForeArm.attach(shieldGroup);
+  console.log('Shield parented to LeftForeArm from public/shield.glb');
+  return shieldGroup;
+}
+
+function countTris(root) {
+  let tris = 0;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+  });
+  return tris;
+}
+
+function prepareMeshShadows(root) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+  });
+}
+
 // ---------- load ----------
 const draco = new DRACOLoader().setDecoderPath(`${BASE}draco/`);
 console.log('Draco path:', `${BASE}draco/`);
 const gltfLoader = new GLTFLoader().setDRACOLoader(draco);
 
-gltfLoader.load(
-  // Rigged upright file, Draco-compressed (was: liber-knight.glb —
-  // static, no bones). 21.6 MB, so first load is slower than the
-  // 3.5 MB static file, but still under the 25 MB web-upload limit.
-  `${BASE}knight-v3-rigged-draco.glb`,
-  (gltf) => {
-    console.log('Model loaded successfully:', gltf);
-    const model = gltf.scene;
-    let tris = 0;
-    skinnedMeshes = [];
-    model.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-        tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
-      }
-      if (o.isSkinnedMesh) skinnedMeshes.push(o);
-    });
-    prepareMaterials(model);
-    document.getElementById('spec-tris').textContent = `${Math.round(tris).toLocaleString()} 三角面`;
-
-    // Bind pose is already the upright standing pose — no clip to apply.
-    // Measure / centre on that figure, then snapshot the breathing bones.
-    breathRoot = model;
-    breathBones = collectBreathBones(model);
-
-    // Centre on turntable, feet on ground.
-    const box = poseBox(model);
-    const size = box.getSize(new THREE.Vector3());
-    const center = box.getCenter(new THREE.Vector3());
-    model.position.set(-center.x, -box.min.y, -center.z);
-    modelHeight = size.y;
-    turntable.add(model);
-
-    const h = modelHeight;
-    // Target below centre → model sits higher in frame, clear of the bottom controls.
-    controls.target.set(0, h * 0.4, 0);
-    camera.position.set(0, h * 0.52, h * 2.9);
-    controls.minDistance = h * 0.5;
-    controls.maxDistance = h * 4;
-    controls.update();
-    homeCam = { pos: camera.position.clone(), target: controls.target.clone() };
-
-    const s = key.shadow.camera;
-    s.left = s.bottom = -h; s.right = s.top = h; s.near = 0.1; s.far = 15;
-    s.updateProjectionMatrix();
-
-    loaderEl.classList.add('done');
-    canvas.style.opacity = 1;
-  },
-  (e) => {
+async function loadShowcase() {
+  const onProgress = (label) => (e) => {
     if (!e.total) return;
     const pct = Math.round((e.loaded / e.total) * 100);
     loaderFill.style.width = `${pct}%`;
-    loaderText.textContent = `載入模型 ${pct}%`;
-  },
-  (err) => {
-    console.error('Model load error:', err);
-    loaderText.textContent = '模型載入失敗: ' + err.message;
-  }
-);
+    loaderText.textContent = `載入${label} ${pct}%`;
+  };
+
+  const [knightGltf, shieldGltf] = await Promise.all([
+    gltfLoader.loadAsync(`${BASE}knight-v3-rigged-draco.glb`, onProgress('騎士')),
+    gltfLoader.loadAsync(`${BASE}shield.glb`, onProgress('盾')),
+  ]);
+
+  console.log('Model loaded successfully:', knightGltf);
+  const model = knightGltf.scene;
+  skinnedMeshes = [];
+  model.traverse((o) => {
+    if (o.isSkinnedMesh) skinnedMeshes.push(o);
+  });
+
+  for (const mesh of skinnedMeshes) hideBakedShield(mesh);
+
+  prepareMeshShadows(model);
+  prepareMeshShadows(shieldGltf.scene);
+  prepareMaterials(model);
+  prepareMaterials(shieldGltf.scene);
+
+  breathRoot = model;
+  breathBones = collectBreathBones(model);
+
+  // Centre from the knight alone before attaching the standalone shield.
+  const box = poseBox(model);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  model.position.set(-center.x, -box.min.y, -center.z);
+  modelHeight = size.y;
+  turntable.add(model);
+  turntable.updateMatrixWorld(true);
+
+  attachStandaloneShield(shieldGltf.scene, model);
+
+  document.getElementById('spec-tris').textContent =
+    `${Math.round(countTris(turntable)).toLocaleString()} 三角面`;
+
+  const h = modelHeight;
+  controls.target.set(0, h * 0.4, 0);
+  camera.position.set(0, h * 0.52, h * 2.9);
+  controls.minDistance = h * 0.5;
+  controls.maxDistance = h * 4;
+  controls.update();
+  homeCam = { pos: camera.position.clone(), target: controls.target.clone() };
+
+  const s = key.shadow.camera;
+  s.left = s.bottom = -h; s.right = s.top = h; s.near = 0.1; s.far = 15;
+  s.updateProjectionMatrix();
+
+  loaderEl.classList.add('done');
+  canvas.style.opacity = 1;
+}
+
+loadShowcase().catch((err) => {
+  console.error('Model load error:', err);
+  loaderText.textContent = '模型載入失敗: ' + err.message;
+});
 
 canvas.style.opacity = 1;
 canvas.style.transition = 'opacity 1s';
