@@ -329,42 +329,51 @@ function hideBakedShield(mesh) {
   return { marked, dropped };
 }
 
+// shield.glb: local +Z = face, +Y = up. Build a world basis with up forced
+// to world +Y so the panel stays plumb; face = mostly +Z (camera) with a
+// mild +X outward component (left flank). Then parent to LeftForeArm.
+// Locked bone-local on LeftForeArm. Baked at bind from orthonormal world
+// basis: face≈(0.42,0,0.908) (~25° from +Z toward +X), up=world +Y,
+// offset (0.048, 0.11, 0.015), scale 0.37 — face mostly toward camera,
+// vertical left-flank panel, tucked.
+const SHIELD_LOCAL = {
+  pos: { x: -0.007, y: 0.0502, z: -0.0601 },
+  // Roll eased vs bake (22.97→6) to keep the 270° silhouette plumb.
+  eulerDeg: { x: -146.52, y: -58.32, z: 6.0 }, // XYZ degrees
+  scale: 0.37,
+};
+
 function attachStandaloneShield(shieldScene, model) {
   const leftForeArm = model.getObjectByName('LeftForeArm');
-  const leftHand = model.getObjectByName('LeftHand');
-  if (!leftForeArm || !leftHand) {
-    console.warn('attachStandaloneShield: LeftForeArm/LeftHand missing');
+  if (!leftForeArm) {
+    console.warn('attachStandaloneShield: LeftForeArm missing');
     return null;
   }
 
+  elapsed = 0;
+  if (breathBones) applyBreathing();
   model.updateMatrixWorld(true);
-  const faHead = leftForeArm.getWorldPosition(new THREE.Vector3());
-  const faTail = leftHand.getWorldPosition(new THREE.Vector3());
-  const faMid = faHead.clone().add(faTail).multiplyScalar(0.5);
 
-  // knight-v3-rigged is already standing (arms down). World Qy(90) from the
-  // T-pose /assembly path leaves the face edge-on to the front camera.
-  // Face mostly toward the front camera (+Z) with only a slight outward yaw
-  // so 0° reads a broad vertical left-flank plate (live silhouette).
-  const shieldQ = new THREE.Quaternion().setFromEuler(
-    new THREE.Euler(
-      THREE.MathUtils.degToRad(-6),
-      THREE.MathUtils.degToRad(8),
-      THREE.MathUtils.degToRad(2),
-      'XYZ'
-    )
-  );
   const shieldGroup = new THREE.Group();
   shieldGroup.name = 'standalone-shield';
-  shieldScene.scale.setScalar(0.4);
+  shieldScene.position.set(0, 0, 0);
+  shieldScene.rotation.set(0, 0, 0);
+  shieldScene.scale.set(1, 1, 1);
   shieldGroup.add(shieldScene);
-  turntable.add(shieldGroup);
-  // Nudge: out on left (+X), slightly up, a touch back so it covers the flank.
-  shieldGroup.position.copy(faMid).add(new THREE.Vector3(0.12, 0.08, -0.04));
-  shieldGroup.quaternion.copy(shieldQ);
+
+  leftForeArm.add(shieldGroup);
+  shieldGroup.position.set(SHIELD_LOCAL.pos.x, SHIELD_LOCAL.pos.y, SHIELD_LOCAL.pos.z);
+  shieldGroup.rotation.set(
+    THREE.MathUtils.degToRad(SHIELD_LOCAL.eulerDeg.x),
+    THREE.MathUtils.degToRad(SHIELD_LOCAL.eulerDeg.y),
+    THREE.MathUtils.degToRad(SHIELD_LOCAL.eulerDeg.z),
+    'XYZ'
+  );
+  shieldGroup.scale.setScalar(SHIELD_LOCAL.scale);
   shieldGroup.updateMatrixWorld(true);
-  leftForeArm.attach(shieldGroup);
+
   console.log('Shield parented to LeftForeArm from public/shield.glb');
+  console.log('Shield LOCAL final', JSON.stringify(SHIELD_LOCAL));
   return shieldGroup;
 }
 
