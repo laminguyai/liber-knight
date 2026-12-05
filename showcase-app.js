@@ -4,27 +4,13 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 // ---------------------------------------------------------------------------
-// Liber Knight showcase — rigged UPRIGHT version with procedural breathing.
+// Liber Knight showcase — rigged upright model + procedural idle breathing.
 //
-// CHANGE vs the original showcase.js:
-//   * Loads knight-v3-rigged-draco.glb (21.6 MB Draco, 52-bone rig)
-//     instead of liber-knight.glb (3.5 MB, 1 static mesh, 0 bones).
-//     The old file physically could not breathe — there was no chest
-//     bone to move. The rigged file does.
-//   * This file's bind pose IS the upright standing pose (verified:
-//     1.90 high, feet side by side, foot DZ 0.00 — not the lunge of
-//     knight-pose-stand.glb, which was deleted from the repo).
-//     No animation clip to seek: there is no clip in this file, so
-//     no AnimationMixer is used at all.
-//   * Adds a tiny sine offset to the chest / spine / neck bones every
-//     frame. The shoulders counter-rotate by exactly the total chest
-//     pitch (+0.038 rad) so the arms stay vertical and the hands stay
-//     still while the chest breathes (user feedback 2026-12-03 —
-//     freezing the shoulders alone did not stop the hands swinging,
-//     because the arms hang from the chest). Hips sway / bob removed.
-//     No new animation file, no Hyper3D regeneration, no Blender.
-//   * Everything else is unchanged: turntable, dial, view buttons,
-//     detail focus points, camera fly-to, shadows, loader.
+// Model: public/knight-v3-rigged-draco.glb (existing asset; no regen).
+// Lighting: matches live Pages showcase (key + cool rim + hemisphere,
+// ACES 1.05, soft ground shadow). PBR maps get SRGB / anisotropy prep.
+// Breathing: spine pitch + chest bone scale/bob every ~4s; shoulders
+// counter-rotate by total chest pitch so hands stay still.
 // ---------------------------------------------------------------------------
 
 const BASE = import.meta.env.BASE_URL;
@@ -48,8 +34,8 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
-// Simple placeholder environment (no RoomEnvironment needed for baked model)
-scene.background = new THREE.Color(0x1a1a1a);
+// Live showcase uses a near-black clear + page CSS radial stage; keep alpha.
+scene.background = null;
 
 const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
 const controls = new OrbitControls(camera, canvas);
@@ -59,16 +45,20 @@ controls.enablePan = false;
 controls.minPolarAngle = Math.PI * 0.18;
 controls.maxPolarAngle = Math.PI * 0.55;
 
-const key = new THREE.DirectionalLight(0xffffff, 1.6);
+// Three-point-ish setup matching live /showcase (key + cool rim + hemi).
+const key = new THREE.DirectionalLight(0xffffff, 1.55);
 key.position.set(2.5, 4, 3);
 key.castShadow = true;
 key.shadow.mapSize.set(2048, 2048);
 key.shadow.bias = -0.0005;
 scene.add(key);
-const rim = new THREE.DirectionalLight(0x8fb0ff, 1.2);
+const fill = new THREE.DirectionalLight(0xc8d8ff, 0.45);
+fill.position.set(-2.8, 2.0, 1.5);
+scene.add(fill);
+const rim = new THREE.DirectionalLight(0x8fb0ff, 1.05);
 rim.position.set(-3, 2.5, -3);
 scene.add(rim);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x20242a, 0.35));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x20242a, 0.32));
 
 const ground = new THREE.Mesh(
   new THREE.CircleGeometry(3, 64),
@@ -91,8 +81,10 @@ let homeCam = null;
 let focusAnim = null;
 
 // Breathing state — filled in once the rigged model loads.
-let breathBones = null;      // { spine, spine1, spine2, neck, leftShoulder, rightShoulder, leftArm, rightArm, hips }
-let elapsed = 0;             // seconds since load, drives the breathing sine
+let breathBones = null;
+let breathRoot = null;
+let skinnedMeshes = [];
+let elapsed = 0;
 
 // Named focus points as fractions of model height / width (front faces -Z after rotation).
 const FOCUS = {
@@ -102,14 +94,65 @@ const FOCUS = {
   sword:  { y: 0.35, yaw: 35, dist: 1.0 },
 };
 
+// ---------- materials (PBR maps on the rigged GLB) ----------
+function prepareMaterials(root) {
+  const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (!m) continue;
+      if (m.map) {
+        m.map.colorSpace = THREE.SRGBColorSpace;
+        m.map.anisotropy = maxAniso;
+        m.map.needsUpdate = true;
+      }
+      if (m.emissiveMap) {
+        // Shaded-style GLBs (black base + emissive bake) — keep recipe correct
+        // if a shaded asset is ever swapped in.
+        m.color.set(0x000000);
+        m.emissive.set(0xffffff);
+        m.emissiveIntensity = 0.92;
+        m.metalness = 0;
+        m.roughness = 1;
+        if ('envMapIntensity' in m) m.envMapIntensity = 0;
+        m.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+        m.emissiveMap.anisotropy = maxAniso;
+        m.emissiveMap.needsUpdate = true;
+      } else if ('envMapIntensity' in m) {
+        m.envMapIntensity = 0.35;
+      }
+      if (m.normalMap) m.normalMap.needsUpdate = true;
+      m.needsUpdate = true;
+    }
+  });
+}
+
 // ---------- breathing ----------
-// This file has no animation clip: its bind pose is already the upright
-// standing pose. Snapshot each breathing bone's bind rotation, so the
-// per-frame offset below is always added on top of it — never accumulated.
+// Bind pose is already upright. Snapshot bind rot/pos/scale each breath
+// bone so offsets never accumulate. Live Pages used ~0.02 rad max which
+// was invisible in screenshots — bump + add Spine2 scale/bob so the
+// figure reads as alive without looking robotic.
+const BREATH_SPINE2 = 0.045;
+const BREATH_SPINE1 = 0.028;
+const BREATH_SPINE = 0.014;
+const BREATH_NECK = 0.018;
+const BREATH_TOTAL_PITCH = BREATH_SPINE2 + BREATH_SPINE1 + BREATH_SPINE;
+const BREATH_CHEST_SCALE_Y = 0.022;
+const BREATH_CHEST_SCALE_XZ = 0.012;
+const BREATH_CHEST_BOB = 0.008;
+
 function collectBreathBones(model) {
   const get = (name) => model.getObjectByName(name) || null;
   const pick = (obj) =>
-    obj ? { obj, base: obj.rotation.clone(), basePos: obj.position.clone() } : null;
+    obj
+      ? {
+          obj,
+          baseRot: obj.rotation.clone(),
+          basePos: obj.position.clone(),
+          baseScale: obj.scale.clone(),
+        }
+      : null;
   const bones = {
     spine: pick(get('Spine')),
     spine1: pick(get('Spine1')),
@@ -117,12 +160,10 @@ function collectBreathBones(model) {
     neck: pick(get('Neck')),
     leftShoulder: pick(get('LeftShoulder')),
     rightShoulder: pick(get('RightShoulder')),
-    leftArm: pick(get('LeftArm')),
-    rightArm: pick(get('RightArm')),
-    hips: pick(get('Hips')),
   };
   const missing = Object.entries(bones).filter(([, b]) => !b).map(([n]) => n);
   if (missing.length) console.warn('Breathing: bones not found:', missing);
+  else console.log('Breathing: bones ready', Object.keys(bones));
   return bones;
 }
 
@@ -130,35 +171,44 @@ function applyBreathing() {
   if (!breathBones) return;
   const b = breathBones;
 
-  // One breath every 4s (~15/min, calm standing). Sine = smooth in/out,
-  // no snap at the top or bottom of the breath.
+  // ~15 breaths/min, smooth sine. Slow look drift on a longer cycle.
   const breath = Math.sin((elapsed * Math.PI * 2) / 4.0);
-  // Very slow head drift, ~11s cycle, ~2 degrees.
   const look = Math.sin((elapsed * Math.PI * 2) / 11.0);
 
-  // All amplitudes are 0.006–0.02 rad (0.3–1.1 degrees). Deliberately
-  // tiny: breathing you have to look for reads as alive; breathing you
-  // notice immediately reads as a robot.
-  // NOTE (2026-12-03, user feedback): the hands must stay still.
-  // Simply freezing the shoulders did NOT fix it: the arms hang from
-  // the chest, so pitching the chest swings the hands ~46 mm forward
-  // even with frozen shoulders. The fix is counter-rotation — the
-  // shoulders rotate back by exactly the total chest pitch
-  // (0.006 + 0.012 + 0.020 = 0.038 rad), so the arms stay vertical
-  // while the chest breathes. Measured on the real model: hand swing
-  // drops from ~46 mm to ~15 mm forward, ~1 mm vertical.
-  // The hips sway / bob is removed too: it moved the whole body,
-  // hands included.
-  const set = (bone, dx = 0, dy = 0, dz = 0) => {
+  const setRot = (bone, dx = 0, dy = 0, dz = 0) => {
     if (!bone) return;
-    bone.obj.rotation.set(bone.base.x + dx, bone.base.y + dy, bone.base.z + dz);
+    bone.obj.rotation.set(
+      bone.baseRot.x + dx,
+      bone.baseRot.y + dy,
+      bone.baseRot.z + dz
+    );
   };
-  set(b.spine2, -0.020 * breath);                 // chest rises / falls
-  set(b.spine1, -0.012 * breath);
-  set(b.spine, -0.006 * breath);
-  set(b.neck, -0.008 * breath, 0.04 * look);      // head drifts slowly
-  set(b.leftShoulder, 0.038 * breath);            // counter-rotate: hands stay vertical
-  set(b.rightShoulder, 0.038 * breath);
+
+  setRot(b.spine2, -BREATH_SPINE2 * breath);
+  setRot(b.spine1, -BREATH_SPINE1 * breath);
+  setRot(b.spine, -BREATH_SPINE * breath);
+  setRot(b.neck, -BREATH_NECK * breath, 0.05 * look);
+  // Counter-rotate shoulders by total chest pitch so hands stay still.
+  setRot(b.leftShoulder, BREATH_TOTAL_PITCH * breath);
+  setRot(b.rightShoulder, BREATH_TOTAL_PITCH * breath);
+
+  if (b.spine2) {
+    const s = b.spine2;
+    s.obj.position.set(
+      s.basePos.x,
+      s.basePos.y + BREATH_CHEST_BOB * breath,
+      s.basePos.z
+    );
+    s.obj.scale.set(
+      s.baseScale.x * (1 + BREATH_CHEST_SCALE_XZ * breath),
+      s.baseScale.y * (1 + BREATH_CHEST_SCALE_Y * breath),
+      s.baseScale.z * (1 + BREATH_CHEST_SCALE_XZ * breath)
+    );
+  }
+
+  // Bone.matrixWorld must be current before skeleton.bind matrices update.
+  if (breathRoot) breathRoot.updateMatrixWorld(true);
+  for (const mesh of skinnedMeshes) mesh.skeleton?.update?.();
 }
 
 // SkinnedMesh bind AABB is misleading — sample bones too (same approach
@@ -194,18 +244,21 @@ gltfLoader.load(
     console.log('Model loaded successfully:', gltf);
     const model = gltf.scene;
     let tris = 0;
+    skinnedMeshes = [];
     model.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = true;
         o.receiveShadow = true;
         tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
-        if (o.material.map) o.material.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
       }
+      if (o.isSkinnedMesh) skinnedMeshes.push(o);
     });
+    prepareMaterials(model);
     document.getElementById('spec-tris').textContent = `${Math.round(tris).toLocaleString()} 三角面`;
 
     // Bind pose is already the upright standing pose — no clip to apply.
     // Measure / centre on that figure, then snapshot the breathing bones.
+    breathRoot = model;
     breathBones = collectBreathBones(model);
 
     // Centre on turntable, feet on ground.
