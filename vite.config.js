@@ -9,6 +9,7 @@ export default defineConfig({
         index: new URL('./index.html', import.meta.url).pathname,
         showcase: new URL('./showcase.html', import.meta.url).pathname,
         poses: new URL('./poses.html', import.meta.url).pathname,
+        assembly: new URL('./assembly.html', import.meta.url).pathname,
       },
     },
   },
