@@ -374,13 +374,17 @@ function attachStandaloneShield(shieldScene, model) {
   shieldGroup.quaternion.setFromAxisAngle(Y_AXIS, THREE.MathUtils.degToRad(90));
   shieldGroup.updateMatrixWorld(true);
   leftForeArm.attach(shieldGroup);
+  // Keep bone-local quaternion from attach — do NOT euler round-trip
+  // (that introduced ~12° roll and a front-view lean).
 
+  const q = shieldGroup.quaternion;
   const local = {
     pos: {
       x: +shieldGroup.position.x.toFixed(4),
       y: +shieldGroup.position.y.toFixed(4),
       z: +shieldGroup.position.z.toFixed(4),
     },
+    quat: [+q.x.toFixed(5), +q.y.toFixed(5), +q.z.toFixed(5), +q.w.toFixed(5)],
     eulerDeg: {
       x: +THREE.MathUtils.radToDeg(shieldGroup.rotation.x).toFixed(2),
       y: +THREE.MathUtils.radToDeg(shieldGroup.rotation.y).toFixed(2),
@@ -388,13 +392,9 @@ function attachStandaloneShield(shieldScene, model) {
     },
     scale: SHIELD_SCALE,
   };
+  // Re-apply rounded pos + quat only (stable, no euler corruption).
   shieldGroup.position.set(local.pos.x, local.pos.y, local.pos.z);
-  shieldGroup.rotation.set(
-    THREE.MathUtils.degToRad(local.eulerDeg.x),
-    THREE.MathUtils.degToRad(local.eulerDeg.y),
-    THREE.MathUtils.degToRad(local.eulerDeg.z),
-    'XYZ'
-  );
+  shieldGroup.quaternion.set(local.quat[0], local.quat[1], local.quat[2], local.quat[3]);
   shieldGroup.scale.setScalar(local.scale);
   shieldGroup.updateMatrixWorld(true);
 
