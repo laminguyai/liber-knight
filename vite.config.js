@@ -10,6 +10,7 @@ export default defineConfig({
         showcase: new URL('./showcase.html', import.meta.url).pathname,
         poses: new URL('./poses.html', import.meta.url).pathname,
         assembly: new URL('./assembly.html', import.meta.url).pathname,
+        'showcase-v2': new URL('./showcase-v2.html', import.meta.url).pathname,
       },
     },
   },
