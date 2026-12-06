@@ -1,2 +1,2 @@
 import './showcase.css';
-import './showcase.js';
+import './showcase-app.js';
