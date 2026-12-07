@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { BREATH_PERIOD, BREATH_PITCH, LOOK_PERIOD, LOOK_YAW, shoulderPitch } from './breath.js';
 
 // ---------------------------------------------------------------------------
 // Liber Knight showcase — rigged UPRIGHT version with procedural breathing.
@@ -12,16 +13,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 //     The old file physically could not breathe — there was no chest
 //     bone to move. The rigged file does.
 //   * This file's bind pose IS the upright standing pose (verified:
-//     1.90 high, feet side by side, foot DZ 0.00 — not the lunge of
-//     knight-pose-stand.glb, which was deleted from the repo).
+//     1.90 high, feet side by side, foot DZ 0.00).
 //     No animation clip to seek: there is no clip in this file, so
 //     no AnimationMixer is used at all.
 //   * Adds a tiny sine offset to the chest / spine / neck bones every
-//     frame. The shoulders counter-rotate by exactly the total chest
-//     pitch (+0.038 rad) so the arms stay vertical and the hands stay
-//     still while the chest breathes (user feedback 2026-12-03 —
-//     freezing the shoulders alone did not stop the hands swinging,
-//     because the arms hang from the chest). Hips sway / bob removed.
+//     frame. Shoulders use shoulderPitch() so the arms stay vertical.
+//     Hips do not sway.
 //     No new animation file, no Hyper3D regeneration, no Blender.
 //   * Everything else is unchanged: turntable, dial, view buttons,
 //     detail focus points, camera fly-to, shadows, loader.
@@ -294,35 +291,19 @@ function applyBreathing() {
   if (!breathBones) return;
   const b = breathBones;
 
-  // One breath every 4s (~15/min, calm standing). Sine = smooth in/out,
-  // no snap at the top or bottom of the breath.
-  const breath = Math.sin((elapsed * Math.PI * 2) / 4.0);
-  // Very slow head drift, ~11s cycle, ~2 degrees.
-  const look = Math.sin((elapsed * Math.PI * 2) / 11.0);
+  const breath = Math.sin((elapsed * Math.PI * 2) / BREATH_PERIOD);
+  const look = Math.sin((elapsed * Math.PI * 2) / LOOK_PERIOD);
 
-  // All amplitudes are 0.006–0.02 rad (0.3–1.1 degrees). Deliberately
-  // tiny: breathing you have to look for reads as alive; breathing you
-  // notice immediately reads as a robot.
-  // NOTE (2026-12-03, user feedback): the hands must stay still.
-  // Simply freezing the shoulders did NOT fix it: the arms hang from
-  // the chest, so pitching the chest swings the hands ~46 mm forward
-  // even with frozen shoulders. The fix is counter-rotation — the
-  // shoulders rotate back by exactly the total chest pitch
-  // (0.006 + 0.012 + 0.020 = 0.038 rad), so the arms stay vertical
-  // while the chest breathes. Measured on the real model: hand swing
-  // drops from ~46 mm to ~15 mm forward, ~1 mm vertical.
-  // The hips sway / bob is removed too: it moved the whole body,
-  // hands included.
   const add = (bone, dx = 0, dy = 0, dz = 0) => {
     if (!bone) return;
     bone.rotation.x += dx; bone.rotation.y += dy; bone.rotation.z += dz;
   };
-  add(b.spine2, -0.020 * breath);                 // chest rises / falls
-  add(b.spine1, -0.012 * breath);
-  add(b.spine, -0.006 * breath);
-  add(b.neck, -0.008 * breath, 0.04 * look);      // head drifts slowly
-  add(b.leftShoulder, 0.038 * breath);            // counter-rotate: hands stay vertical
-  add(b.rightShoulder, 0.038 * breath);
+  add(b.spine2, BREATH_PITCH.spine2 * breath);
+  add(b.spine1, BREATH_PITCH.spine1 * breath);
+  add(b.spine, BREATH_PITCH.spine * breath);
+  add(b.neck, BREATH_PITCH.neck * breath, LOOK_YAW * look);
+  add(b.leftShoulder, shoulderPitch() * breath);
+  add(b.rightShoulder, shoulderPitch() * breath);
 }
 
 // ---------- poses ----------
