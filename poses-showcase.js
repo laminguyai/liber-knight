@@ -20,33 +20,11 @@ import { BREATH_PERIOD, BREATH_PITCH, LOOK_PERIOD, LOOK_YAW, shoulderPitch } fro
 //     frame. Shoulders use shoulderPitch() so the arms stay vertical.
 //     Hips do not sway.
 //     No new animation file, no Hyper3D regeneration, no Blender.
-//   * Two poses with smooth transitions (2026-12-03, user photos):
-//     "stand" — left hand on hip + 3/4 stance (authored by CCD IK on
-//     the real model); "lunge" — wide stance, sword down (mid-frame
-//     of a deleted pose clip). Switching slerps all 52
-//     bone rotations + positions over 1.0 s with ease-in-out, while
-//     breathing keeps running on top. Poses live in POSES below.
 //   * Everything else is unchanged: turntable, dial, view buttons,
 //     detail focus points, camera fly-to, shadows, loader.
 // ---------------------------------------------------------------------------
 
-// Pose library — generated 2026-12-03, do not hand-edit.
 // Each bone: [qx, qy, qz, qw, px, py, pz] (local rotation + position).
-// stand: bind pose + left hand on hip (CCD IK, hand 8 mm from target,
-//   elbow out to the side) + 0.55 rad model yaw for a 3/4 stance.
-//   NOTE: the shield is skinned to LeftForeArm, so it follows the arm
-//   to the waist — it cannot sit flat on the back while the hand is
-//   on the hip. lunge: mid-frame of a deleted pose clip
-//   (human_000091 @ 0.9833 s), extracted from the local copy of the
-//   deleted pose file. Both poses share the rigged file's 52-bone
-//   skeleton (same joint order + hierarchy, verified).
-// Generated pose data — 52 bones each, [qx,qy,qz,qw,px,py,pz].
-// stand: right hand on hip, left arm up behind the back (shield high), model yaw 0.55.
-// lunge: right leg forward, left leg back, sword tip on the ground, model yaw 0.
-// Generated pose data — 52 bones each, [qx,qy,qz,qw,px,py,pz].
-// stand: right hand on hip, left arm up behind the back (shield high), model yaw 0.55.
-// lunge: right leg forward, left leg back, sword tip on the ground, model yaw 0.
-// attack: sword slash wind-up: right hand raised high, sword tip up-back, torso twisted, fighting stance, shield forward, model yaw 0.
 const POSES = {
   stand: { yaw: 0.55, bones: {
     Head: [0.00893, 2e-05, -0.02492, 0.99965, 0, 0.03245, 0],
@@ -478,8 +456,7 @@ gltfLoader.load(
     // Measure / centre on that figure, then snapshot the breathing bones.
     breathBones = collectBreathBones(model);
 
-    // Pose system: map the 52 bones by name, then snap to the stand
-    // pose (hand on hip, 3/4 stance) before the first frame.
+    // Snap to stand before the first frame so the bind pose never shows.
     poseModel = model;
     poseBones = {};
     model.traverse((o) => { if (o.isBone) poseBones[o.name] = o; });
