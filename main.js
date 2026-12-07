@@ -124,10 +124,6 @@ function prepareMaterials(root) {
   });
 }
 
-/**
- * Pose GLBs keep the visible stand/crouch in an animation clip mid-frame.
- * Bind pose alone is upright for both files — must apply AnimationMixer.
- */
 function applyPoseClip(gltf) {
   if (mixer) {
     mixer.stopAllAction();
@@ -239,8 +235,6 @@ const initial = new URLSearchParams(location.search).get('pose');
 const poseMap = {
   stand: 'knight-v3-rigged-draco.glb',
 };
-// ?pose=crouch no longer has a file (knight-pose-crouch.glb was deleted
-// from the repo by the user) — it now falls through to DEFAULT_MODEL.
 loadModel(poseMap[initial] || (MODELS[initial] ? initial : DEFAULT_MODEL));
 
 window.addEventListener('resize', () => {
