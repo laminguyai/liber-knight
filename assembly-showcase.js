@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { BREATH_PERIOD, BREATH_PITCH, LOOK_PERIOD, LOOK_YAW, shoulderPitch } from './breath.js';
 
 // ---------------------------------------------------------------------------
 // Liber Knight — assembly page (new page, 2026-12-05).
@@ -23,7 +24,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 //     forearm) and then attached to its bone with Object3D.attach, so it
 //     follows the bone — including the breathing motion.
 //   * Breathing is the showcase breathing (4 s breath, spine / neck,
-//     shoulders counter-rotate +0.038 rad so the hands stay still).
+//     shoulders counter-rotate with shoulderPitch() so the hands stay still).
 //     The base pose quaternions are re-applied every frame before the
 //     breathing offsets, so nothing accumulates.
 //   * The three GLBs are NOT Draco-compressed, so no DRACOLoader is
@@ -120,11 +121,7 @@ function rotateBoneWorld(bone, axis, angle) {
 }
 
 // ---------- breathing ----------
-// Same breathing as the showcase (commit 8c7c602): 4 s breath, tiny
-// amplitudes, shoulders counter-rotate +0.038 rad so the hands stay
-// still. The base pose is re-applied every frame before the offsets,
-// so nothing accumulates. The weapons are attached to the hand /
-// forearm bones, so they ride the (small) breathing motion with the arm.
+// Copy the base quaternion before the offsets so they do not accumulate.
 function collectBreathBones(model) {
   const get = (name) => model.getObjectByName(name) || null;
   const bones = {
@@ -147,18 +144,18 @@ function applyBreathing() {
     if (bone && breathBase[name]) bone.quaternion.copy(breathBase[name]);
   }
   const b = breathBones;
-  const breath = Math.sin((elapsed * Math.PI * 2) / 4.0);
-  const look = Math.sin((elapsed * Math.PI * 2) / 11.0);
+  const breath = Math.sin((elapsed * Math.PI * 2) / BREATH_PERIOD);
+  const look = Math.sin((elapsed * Math.PI * 2) / LOOK_PERIOD);
   const add = (bone, dx = 0, dy = 0, dz = 0) => {
     if (!bone) return;
     bone.rotation.x += dx; bone.rotation.y += dy; bone.rotation.z += dz;
   };
-  add(b.spine2, -0.020 * breath);
-  add(b.spine1, -0.012 * breath);
-  add(b.spine, -0.006 * breath);
-  add(b.neck, -0.008 * breath, 0.04 * look);
-  add(b.leftShoulder, 0.038 * breath);
-  add(b.rightShoulder, 0.038 * breath);
+  add(b.spine2, BREATH_PITCH.spine2 * breath);
+  add(b.spine1, BREATH_PITCH.spine1 * breath);
+  add(b.spine, BREATH_PITCH.spine * breath);
+  add(b.neck, BREATH_PITCH.neck * breath, LOOK_YAW * look);
+  add(b.leftShoulder, shoulderPitch() * breath);
+  add(b.rightShoulder, shoulderPitch() * breath);
 }
 
 // ---------- framing ----------
