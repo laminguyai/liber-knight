@@ -12,8 +12,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 //     The old file physically could not breathe — there was no chest
 //     bone to move. The rigged file does.
 //   * This file's bind pose IS the upright standing pose (verified:
-//     1.90 high, feet side by side, foot DZ 0.00 — not the lunge of
-//     knight-pose-stand.glb, which was deleted from the repo).
+//     1.90 high, feet side by side, foot DZ 0.00).
 //     No animation clip to seek: there is no clip in this file, so
 //     no AnimationMixer is used at all.
 //   * Adds a tiny sine offset to the chest / spine / neck bones every
@@ -26,7 +25,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 //   * Two poses with smooth transitions (2026-12-03, user photos):
 //     "stand" — left hand on hip + 3/4 stance (authored by CCD IK on
 //     the real model); "lunge" — wide stance, sword down (mid-frame
-//     of the deleted knight-pose-stand clip). Switching slerps all 52
+//     of a deleted pose clip). Switching slerps all 52
 //     bone rotations + positions over 1.0 s with ease-in-out, while
 //     breathing keeps running on top. Poses live in POSES below.
 //   * Everything else is unchanged: turntable, dial, view buttons,
@@ -39,7 +38,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 //   elbow out to the side) + 0.55 rad model yaw for a 3/4 stance.
 //   NOTE: the shield is skinned to LeftForeArm, so it follows the arm
 //   to the waist — it cannot sit flat on the back while the hand is
-//   on the hip. lunge: mid-frame of knight-pose-stand clip
+//   on the hip. lunge: mid-frame of a deleted pose clip
 //   (human_000091 @ 0.9833 s), extracted from the local copy of the
 //   deleted pose file. Both poses share the rigged file's 52-bone
 //   skeleton (same joint order + hierarchy, verified).

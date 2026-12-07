@@ -12,8 +12,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 //     The old file physically could not breathe — there was no chest
 //     bone to move. The rigged file does.
 //   * This file's bind pose IS the upright standing pose (verified:
-//     1.90 high, feet side by side, foot DZ 0.00 — not the lunge of
-//     knight-pose-stand.glb, which was deleted from the repo).
+//     1.90 high, feet side by side, foot DZ 0.00).
 //     No animation clip to seek: there is no clip in this file, so
 //     no AnimationMixer is used at all.
 //   * Adds a tiny sine offset to the chest / spine / neck bones every
